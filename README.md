@@ -1,180 +1,243 @@
 <div align="center">
 
-# torchtitan
+# SCOPE: Scoped Position Encoding for Efficient LLMs
 
-#### A PyTorch native platform for training generative AI models
-
-[![8 GPU Feature Tests](https://github.com/pytorch/torchtitan/actions/workflows/integration_test_8gpu_features.yaml/badge.svg?branch=main)](https://github.com/pytorch/torchtitan/actions/workflows/integration_test_8gpu_features.yaml?query=branch%3Amain)
-[![8 GPU Model Tests](https://github.com/pytorch/torchtitan/actions/workflows/integration_test_8gpu_models.yaml/badge.svg?branch=main)](https://github.com/pytorch/torchtitan/actions/workflows/integration_test_8gpu_models.yaml?query=branch%3Amain)
-[![arXiv](https://img.shields.io/badge/arXiv-2410.06511-b31b1b.svg)](https://arxiv.org/abs/2410.06511)
-[![ICLR](https://img.shields.io/badge/ICLR-2025-violet.svg)](https://iclr.cc/virtual/2025/poster/29620)
-[![forum](https://img.shields.io/badge/pytorch-forum-DE3412.svg)](https://discuss.pytorch.org/c/distributed/torchtitan/44)
-[![license](https://img.shields.io/badge/license-BSD_3--Clause-lightgrey.svg)](./LICENSE)
-[![pip](https://img.shields.io/pypi/v/torchtitan?color=blue)](https://pypi.org/project/torchtitan/)
-[![conda](https://img.shields.io/conda/vn/conda-forge/torchtitan?color=green)](https://anaconda.org/conda-forge/torchtitan)
-
+**Official Implementation of "SCOPE: Boosting LLM Efficiency with Scoped Position Encoding"**
 
 </div>
 
-`torchtitan` is under extensive development. To use the latest features of `torchtitan`, we recommend using the most recent PyTorch nightly.
+This repository contains the official implementation of **SCOPE (Scoped Position Encoding)**, a novel positional encoding framework that reimagines structured sparsity as an intrinsic position encoding mechanism for Transformer-based language models. 
 
+Built on top of [torchtitan](https://github.com/pytorch/torchtitan) `v0.2.0`, this codebase enables large-scale pre-training and evaluation of LLaMA, Qwen, and DeepSeek architectures with ScoPE and various baseline positional encoding schemes.
 
-## Latest News
-- [2025/10] SkyPilot now supports TorchTitan! See the tutorial [here](https://docs.skypilot.co/en/latest/examples/training/torchtitan.html).
-- [2025/07] We published [instructions](/torchtitan/models/README.md) on how to add a model to `torchtitan`.
-- [2025/07] We released `torchtitan` [v0.1.0](https://github.com/pytorch/torchtitan/releases), and also set up nightly builds.
-- [2025/04] Our paper was accepted by [ICLR 2025](https://iclr.cc/virtual/2025/poster/29620).
-- [2025/04] Training the diffusion model [FLUX](torchtitan/experiments/flux/) with FSDP/HSDP is available as an experiment.
-- [2025/04] The frontend implementation of [SimpleFSDP](torchtitan/experiments/simple_fsdp/), a compiler-based FSDP framework, is available as an experiment.
-- [2024/12] GPU MODE [lecture](https://www.youtube.com/watch?v=VYWRjcUqW6w) on torchtitan.
-- [2024/07] [Presentation](https://pytorch2024.sched.com/event/1fHn3) at PyTorch Conference 2024.
-
+---
 
 ## Overview
 
-`torchtitan` is a PyTorch native platform designed for **rapid experimentation and large-scale training** of generative AI models. As a minimal clean-room implementation of PyTorch native scaling techniques, `torchtitan` provides a flexible foundation for developers to build upon. With `torchtitan` [extension points](docs/extension.md), one can easily create custom extensions tailored to specific needs.
+**Motivation:** Positional encodings are essential to Transformers, yet explicit methods rely on additional arithmetic operations and position-related parameters. Meanwhile, heuristic sparse attention patterns reduce FLOPs but may trade modeling fidelity for computational savings. We ask: can structured sparsity itself function as a position encoding mechanism?
 
-Our mission is to accelerate innovation in the field of generative AI by empowering researchers and developers to explore new modeling architectures and infrastructure techniques.
+**Our Solution — ScoPE:** ScoPE assigns **exponentially distributed look-back scopes** to attention heads, enabling the model to capture dependencies at diverse granularities without explicit arithmetic position signals. This design offers a different trade-off from standard explicit encodings:
 
-The Guiding Principles when building `torchtitan`
-* Designed to be easy to understand, use and extend for different training purposes.
-* Minimal changes to the model code when applying multi-dimensional parallelism.
-* Bias towards a clean, minimal codebase while providing basic reusable / swappable components.
+- **No position parameters:** order awareness emerges from the attention topology rather than learned embeddings or rotary matrices
+- **Compatible efficiency:** shorter scopes reduce active computation for most heads, while at least one head retains full context coverage
 
-`torchtitan` has been showcasing PyTorch's latest distributed training features, via pretraining Llama 3.1 LLMs of various sizes.
-To accelerate contributions to and innovations around torchtitan, we host an [`experiments`](torchtitan/experiments) folder. We look forward to your contributions!
+> **Note on Complexity:** The asymptotic complexity remains $O(T^2)$, as the largest scope covers the full context history. The efficiency gains come from reducing the computational *coefficient* by sparsifying most heads, rather than changing the asymptotic order.
 
+### Key Results
 
-## Llama 3.1 training
+| Capability | Result |
+|------------|--------|
+| **Native Extrapolation** | Stable up to $4\times$ training context (e.g., 4k $\to$ 16k) without any adaptation |
+| **Long-Context Retrieval** | >90% accuracy on Needle-in-a-Haystack at 128k context |
+| **Inference Speedup** | $2.1\times$ prefill speedup at 256k tokens vs. RoPE |
+| **Training Efficiency** | Consistently lower training loss than RoPE baseline; up to $7.3\times$ theoretical FLOP reduction |
+| **NLU Benchmarks** | Competitive or superior on 8/10 tasks (ARC-C, HellaSwag, WinoGrande, etc.) |
 
-### Key features available
-
-1. Multi-dimensional composable parallelisms
-   - [FSDP2](docs/fsdp.md) with per-parameter sharding
-   - [Tensor Parallel](https://pytorch.org/docs/stable/distributed.tensor.parallel.html) (including [async TP](https://discuss.pytorch.org/t/distributed-w-torchtitan-introducing-async-tensor-parallelism-in-pytorch/209487))
-   - [Pipeline Parallel](https://discuss.pytorch.org/t/distributed-w-torchtitan-training-with-zero-bubble-pipeline-parallelism/214420)
-   - [Context Parallel](https://discuss.pytorch.org/t/distributed-w-torchtitan-breaking-barriers-training-long-context-llms-with-1m-sequence-length-in-pytorch-using-context-parallel/215082)
-2. [Meta device](https://pytorch.org/docs/stable/meta.html) initialization
-3. Selective (layer or operator) and full activation checkpointing
-4. [Distributed checkpointing](https://discuss.pytorch.org/t/distributed-w-torchtitan-optimizing-checkpointing-efficiency-with-pytorch-dcp/211250) (including async checkpointing)
-   - [Interoperable checkpoints](docs/checkpoint.md) which can be loaded directly into [`torchtune`](https://github.com/pytorch/torchtune) for fine-tuning
-5. `torch.compile` support
-6. [Float8](https://discuss.pytorch.org/t/distributed-w-torchtitan-enabling-float8-all-gather-in-fsdp2/209323) support ([how-to](docs/float8.md))
-7. DDP and HSDP
-8. [TorchFT](https://github.com/pytorch/torchft) integration
-9. Checkpointable data-loading, with the C4 dataset pre-configured (144M entries) and support for [custom datasets](docs/datasets.md)
-10. Gradient accumulation, enabled by giving an additional `--training.global_batch_size` argument in configuration
-11. Flexible learning rate scheduler (warmup-stable-decay)
-12. Loss, GPU memory, throughput (tokens/sec), TFLOPs, and MFU displayed and logged via [Tensorboard or Weights & Biases](/docs/metrics.md)
-13. [Debugging tools](docs/debugging.md) including CPU/GPU profiling, memory profiling, Flight Recorder, etc.
-14. All options easily configured via [toml files](torchtitan/models/llama3/train_configs/)
-15. [Helper scripts](scripts/) to
-    - download tokenizers from Hugging Face
-    - convert original Llama 3 checkpoints into the expected DCP format
-    - estimate FSDP/HSDP memory usage without materializing the model
-    - run distributed inference with Tensor Parallel
-
-We report [performance](benchmarks/llama3_h100_202412_torchtitan.md) on up to 512 GPUs, and verify [loss converging](docs/converging.md) correctness of various techniques.
-
-### Dive into the code
-
-You may want to see how the model is defined or how parallelism techniques are applied. For a guided tour, see these files first:
-* [torchtitan/train.py](torchtitan/train.py) - the main training loop and high-level setup code
-* [torchtitan/models/llama3/model/model.py](torchtitan/models/llama3/model/model.py) - the Llama 3.1 model definition
-* [torchtitan/models/llama3/infra/parallelize.py](torchtitan/models/llama3/infra/parallelize.py) - helpers for applying Data Parallel, Tensor Parallel, activation checkpointing, and `torch.compile` to the model
-* [torchtitan/models/llama3/infra/pipeline.py](torchtitan/models/llama3/infra/pipeline.py) - helpers for applying Pipeline Parallel to the model
-* [torchtitan/components/checkpoint.py](torchtitan/components/checkpoint.py) - utils for saving/loading distributed checkpoints
-* [torchtitan/components/quantization/float8.py](torchtitan/components/quantization/float8.py) - utils for applying Float8 techniques
-
+---
 
 ## Installation
 
-One can directly run the source code, or install `torchtitan` from a nightly build, or a stable release.
-
-### From source
-
-This method requires the nightly build of PyTorch, or the latest PyTorch built [from source](https://github.com/pytorch/pytorch?tab=readme-ov-file#from-source).
+This repository is based on torchtitan `v0.2.0`. The installation requirements are the same as the upstream project. Please refer to the [torchtitan installation guide](https://github.com/pytorch/torchtitan?tab=readme-ov-file#installation) for the recommended PyTorch version and environment setup.
 
 ```bash
-git clone https://github.com/pytorch/torchtitan
-cd torchtitan
+git clone https://github.com/oncemoe/ScoPE.git
+cd ScoPE
 pip install -r requirements.txt
 ```
 
-### Nightly builds
-
-This method requires the nightly build of PyTorch. You can replace `cu126` with another version of cuda (e.g. `cu128`) or an AMD GPU (e.g. `rocm6.3`).
-
-```sh
-pip3 install --pre torch --index-url https://download.pytorch.org/whl/nightly/cu126 --force-reinstall
-pip install --pre torchtitan --index-url https://download.pytorch.org/whl/nightly/cu126
-```
-
-### Stable releases
-One can install the latest [stable release](https://github.com/pytorch/torchtitan/releases) of `torchtitan` via `pip` or `conda`.
-```sh
-pip install torchtitan
-```
-```sh
-conda install conda-forge::torchtitan
-```
-Note that each stable release pins the nightly versions of `torch` and `torchao`. Please see [release.md](docs/release.md) for more details.
-
-### Downloading a tokenizer
-
-`torchtitan` currently supports training Llama 3.1 (8B, 70B, 405B) out of the box. To get started training these models, we need to download the tokenizer. Follow the instructions on the official [meta-llama](https://huggingface.co/meta-llama/Llama-3.1-8B) repository to ensure you have access to the Llama model weights.
-
-Once you have confirmed access, you can run the following command to download the Llama 3.1 tokenizer to your local machine.
-
+For evaluation scripts, you may also need:
 ```bash
-# Get your HF token from https://huggingface.co/settings/tokens
-
-# Llama 3.1 tokenizer
-python scripts/download_hf_assets.py --repo_id meta-llama/Llama-3.1-8B --assets tokenizer --hf_token=...
+pip install transformers accelerate lm-eval pyyaml
 ```
 
-### Start a training run
-Llama 3 8B model locally on 8 GPUs
+> **Note:** `FlexAttention` is used for efficient training with per-head scope masks. Ensure your PyTorch version supports `torch.nn.attention.flex_attention`.
+>
+> **Context Parallel (CP) for Long-Context Training:** To scale to 32k/128k context lengths, we enable Context Parallel together with FlexAttention. This requires a sufficiently recent PyTorch version (nightly >= 2.5 recommended) that supports `torch.distributed.tensor.experimental.context_parallel`. In our codebase, the original torchtitan restriction on `CP + FlexAttention` has been relaxed to allow this combination.
 
+---
+
+## Quick Start
+
+### 1. Training
+
+We provide pre-configured TOML files under `configs/` for small scale experiments. Below are concrete commands for training Llama3 models with ScoPE.
+
+**Small-scale pre-training (Llama3 nano):**
 ```bash
-CONFIG_FILE="./torchtitan/models/llama3/train_configs/llama3_8b.toml" ./run_train.sh
+CONFIG_FILE=configs/llama3-nano.toml \
+  NGPU=8 bash run.sh \
+  --model.pe_class_name ScoPE \
+  --model.flavor nano \
+  --training.global_batch_size 96 \
+  --training.seq_len 1024 \
+  --optimizer.lr 3e-4
 ```
 
-### Multi-Node Training
-For training on ParallelCluster/Slurm type configurations, you can use the `multinode_trainer.slurm` file to submit your sbatch job.
-
-To get started adjust the number of nodes and GPUs
-```
-#SBATCH --ntasks=2
-#SBATCH --nodes=2
-```
-
-Then start a run where `nnodes` is your total node count, matching the sbatch node count above.
-
-```
-srun torchrun --nnodes 2
+**Llama3 8B pre-training:**
+```bash
+CONFIG_FILE=configs/llama3-nano.toml \
+  NGPU=8 bash run.sh \
+  --model.pe_class_name ScoPE \
+  --model.flavor 8B \
+  --training.global_batch_size 96 \
+  --training.seq_len 4096 \
+  --optimizer.lr 3e-4
 ```
 
-If your gpu count per node is not 8, adjust `--nproc_per_node` in the torchrun command and `#SBATCH --gpus-per-task` in the SBATCH command section.
+For Qwen3 small-scale experiments, use `CONFIG_FILE=configs/qwen3-0.6B.toml` and `--model.flavor 0.6B` instead.
 
+Supported `pe_class_name` values:
+- `RoPE` — Standard Rotary Position Embedding (baseline)
+- `ScoPE` — **Scoped Position Encoding** (our method)
+- `ALiBi` — Attention with Linear Biases
+- `NoPE` — No positional encoding (causal mask only)
+
+### 2. Evaluation
+
+We provide evaluation scripts for reproducing the main results in the paper:
+
+#### Needle-in-a-Haystack (NIAH)
+```bash
+cd scripts/niah
+python run.py --config configs/your_config.yaml
+```
+
+#### Perplexity on Long Documents
+```bash
+cd scripts/perplexity
+# First, prepare long-text data
+python select_text.py --output_dir ./proof-pile-10k
+# Then run evaluation
+python run.py --config configs/your_config.yaml
+```
+
+#### Standard NLU Benchmarks (lm-eval-harness)
+```bash
+cd scripts/lm_eval
+python run.py --config configs/your_config.yaml
+```
+
+#### Linear Probing for Position Reconstruction
+```bash
+cd scripts/probe
+python run.py --config configs/your_config.yaml
+```
+
+Each evaluation script supports batch-config execution via YAML/JSON files. See the respective `configs/` subdirectories for examples.
+
+---
+
+## Repository Structure
+
+This repository is based on [torchtitan v0.2.0](https://github.com/pytorch/torchtitan/releases/tag/v0.2.0). Below we highlight the key modifications and additions:
+
+```
+ScoPE/
+├── torchtitan/
+│   ├── models/
+│   │   ├── mask.py                    # NEW: Core ScoPE implementation
+│   │   ├── llama3/model/model.py      # MODIFIED: Integrated ScoPE + YaRN + Partial RoPE
+│   │   ├── qwen3/model/model.py       # MODIFIED: Integrated ScoPE + YaRN + ALiBi
+│   │   ├── deepseek_v3/model/model.py # MODIFIED: Integrated ScoPE
+│   │   ├── llama3/__init__.py         # MODIFIED: Added nano, 2B, 8BP, 8BLL flavors
+│   │   ├── qwen3/__init__.py          # MODIFIED: Added ScoPE model flavors
+│   │   └── ...
+│   ├── inference/                     # NEW: Efficient inference kernels
+│   │   ├── flash_mask_attention.py    #   Triton-based FlashAttention with per-head masks
+│   │   ├── sdpa_mask_attention.py     #   SDPA wrapper with scope masking
+│   │   ├── modeling.py                #   HuggingFace-compatible inference model
+│   │   └── ...
+│   ├── datasets/hf_datasets.py        # MODIFIED: Added RefinedWeb, long-context mix
+│   ├── config/job_config.py           # MODIFIED: Added PE config fields
+│   └── train.py                       # MODIFIED: Minor adaptions for tokenizer passing
+│
+├── scripts/
+│   ├── niah/                          # Needle-in-a-Haystack evaluation
+│   ├── lm_eval/                       # lm-evaluation-harness wrapper
+│   ├── perplexity/                    # Long-document perplexity evaluation
+│   └── probe/                         # Linear probing for position reconstruction
+│
+├── configs/                           # NEW: Training presets
+│   ├── llama3-nano.toml
+│   └── qwen3-0.6B.toml
+│
+├── run.sh                             # torchtitan launcher script
+└── run_train.sh                       # Original torchtitan training entry
+```
+
+### Core Implementation: `torchtitan/models/mask.py`
+
+The heart of ScoPE lies in assigning a unique look-back scope to each attention head. Given $H$ heads and max sequence length $T$, scopes are assigned via:
+
+```python
+# Exponential scope assignment (ScoPE)
+scopes = [int(T ** (i / H)) for i in range(1, H + 1)]
+```
+
+This ensures heads collectively cover the context at diverse granularities, from local (small scope) to global (large scope). The scope mask is then applied via `FlexAttention`:
+
+```python
+def get_scope_mask_mod(scopes):
+    def scope_mask(b, h, q_idx, kv_idx):
+        return (q_idx - kv_idx) <= scopes[h]
+    return scope_mask
+```
+
+For inference, we also provide Triton-based FlashAttention kernels that support per-head window sizes (`torchtitan/inference/flash_mask_attention.py`), enabling efficient decoding with ScoPE.
+
+---
+
+## Supported Architectures & Configurations
+
+| Architecture | Supported PEs | Notes |
+|-------------|---------------|-------|
+| **Llama 3** | RoPE, ScoPE, MAPE, FAPE, Mistral, NoPE | Full training & inference support |
+| **Qwen 3** | RoPE, ScoPE, MAPE, FAPE, ALiBi, R-ScoPE, NoPE | Includes MoE variants |
+| **DeepSeek V3** | RoPE, ScoPE | Initial integration for MLA architecture |
+
+Additional model flavors added:
+- `nano` / `0.6B` — Small-scale models for rapid prototyping and probing experiments
+- `2B` — Mid-size Llama3 variant
+- `8BP` — Llama3-8B with Partial RoPE (reduced rotation dim)
+- `8BLL` / `8BLLL` — Llama3-8B with YaRN scaling (4× / 8×)
+
+---
 
 ## Citation
 
-We provide a detailed look into the parallelisms and optimizations available in `torchtitan`, along with summary advice on when to use various techniques.
+If you find this work useful, please cite our paper:
 
-[TorchTitan: One-stop PyTorch native solution for production ready LLM pre-training](https://openreview.net/forum?id=SFN6Wm7YBI)
-```
-@inproceedings{
-   liang2025torchtitan,
-   title={TorchTitan: One-stop PyTorch native solution for production ready {LLM} pretraining},
-   author={Wanchao Liang and Tianyu Liu and Less Wright and Will Constable and Andrew Gu and Chien-Chin Huang and Iris Zhang and Wei Feng and Howard Huang and Junjie Wang and Sanket Purandare and Gokul Nadathur and Stratos Idreos},
-   booktitle={The Thirteenth International Conference on Learning Representations},
-   year={2025},
-   url={https://openreview.net/forum?id=SFN6Wm7YBI}
+```bibtex
+@inproceedings{qi2026scope,
+  title={SCOPE: Boosting LLM Efficiency with Scoped Position Encoding},
+  author={Qi, Qingguo and Chen, Hongyang and Li, Zhao},
+  booktitle={Proceedings of the Annual Meeting of the Association for Computational Linguistics},
+  year={2026}
 }
 ```
 
+This codebase is built on [torchtitan](https://github.com/pytorch/torchtitan). Please also cite:
+
+```bibtex
+@inproceedings{liang2025torchtitan,
+  title={TorchTitan: One-stop PyTorch native solution for production ready {LLM} pretraining},
+  author={Liang, Wanchao and Liu, Tianyu and Wright, Less and Constable, Will and Gu, Andrew and Huang, Chien-Chin and Zhang, Iris and Feng, Wei and Huang, Howard and Wang, Junjie and Purandare, Sanket and Nadathur, Gokul and Idreos, Stratos},
+  booktitle={The Thirteenth International Conference on Learning Representations},
+  year={2025},
+  url={https://openreview.net/forum?id=SFN6Wm7YBI}
+}
+```
+
+---
 
 ## License
 
-Source code is made available under a [BSD 3 license](./LICENSE), however you may have other legal obligations that govern your use of other content linked in this repository, such as the license or terms of service for third-party data and models.
+This project is licensed under the [BSD 3-Clause License](./LICENSE), consistent with the upstream torchtitan project.
+
+The original torchtitan code is Copyright (c) Meta Platforms, Inc. and affiliates. Our modifications and additions are released under the same license.
+
+---
+
+## Acknowledgments
+
+We thank the PyTorch team for the excellent [torchtitan](https://github.com/pytorch/torchtitan) framework, which provides a clean and scalable foundation for LLM training experiments.

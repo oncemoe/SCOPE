@@ -1,0 +1,65 @@
+# 全局默认设置，所有任务都会继承这些设置
+defaults:
+  base_output_dir: "outputs/probe_qwen_nano"
+  # data_path: "/path/to/your/model"
+  data_path: "/path/to/your/model"
+  limit_batches: 100
+  attn_impl: "sdpa"
+
+# 具体的任务列表
+jobs:
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-nope-code-save-hidden"
+    pre_patch: "qwen_apply_nope"
+    save_hidden: True
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-sinua-code-save-hidden"
+    pre_patch: "qwen_apply_sinusoidal"
+    save_hidden: True
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-code-save-hidden"
+    #pre_patch: "qwen_apply_rope_sdpa"
+    save_hidden: True
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-code-save-hidden"
+    save_hidden: True
+    pre_patch: "qwen_apply_scope_sdpa"
+    post_patch: "qwen_apply_custom_var"
+    pe_method: "scope"
+    n_heads: 16
+    max_pos: 1024
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-alibi-code-save-hidden"
+    save_hidden: True
+    pre_patch: "qwen_apply_alibi_eager"
+    pe_method: "alibi"
+    attn_impl: "eager"
+    n_heads: 16
+    max_pos: 1024
+  
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "qwen-nano-8k-1b-rope-base-save-hidden"
+  #   pre_patch: "qwen_apply_rope_sdpa"
+  #   save_hidden: True
+  #   max_length: 8192
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "qwen-nano-1k-4b-rope-base-save-attn"
+  #   pre_patch: "qwen_apply_rope_eager"
+  #   save_attn: True
+
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "qwen-nano-8k-1b-scope-base-save-hidden"
+  #   save_hidden: True
+  #   pre_patch: "qwen_apply_scope_sdpa"
+  #   post_patch: "qwen_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 16
+  #   max_length: 8192
+  #   max_pos: 8192

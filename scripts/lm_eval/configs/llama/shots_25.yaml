@@ -1,0 +1,52 @@
+# 全局默认设置，所有任务都会继承这些设置
+defaults:
+  base_output_dir: "outputs/lm_eval_llama3"
+  tasks: "hellaswag,mmlu,arc_challenge,winogrande,gsm8k,truthfulqa_mc2,lambada_openai" # 如果某个任务不想跑 hellaswag，可以在下面覆盖
+  max_pos: 4096
+  max_batch_size: 32
+
+# 具体的任务列表
+jobs:
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "s25-rope-base"
+    pe_method: "rope"
+    n_heads: 32
+    max_pos: 4096
+    max_len: 4096
+    tasks: "arc_challenge"
+    num_fewshot: 25
+
+
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "s25-rope-cp-32k"
+    pe_method: "rope"
+    n_heads: 32
+    max_pos: 4096
+    max_len: 32768
+    tasks: "arc_challenge"
+    num_fewshot: 25
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "s25-scope-base"
+    pre_patch: "llama_apply_scope_sdpa"
+    post_patch: "llama_apply_custom_var"
+    pe_method: "scope"
+    n_heads: 32
+    max_pos: 4096
+    max_len: 4096
+    tasks: "arc_challenge"
+    num_fewshot: 25
+
+
+  - model_path:  "/path/to/your/model"
+    output_subdir: "s25-scope-cp-32k"
+    pre_patch: "llama_apply_scope_sdpa"
+    post_patch: "llama_apply_custom_var"
+    pe_method: "scope"
+    n_heads: 32
+    max_pos: 4096
+    max_len: 32768
+    tasks: "arc_challenge"
+    num_fewshot: 25

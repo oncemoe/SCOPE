@@ -75,6 +75,46 @@ deepseekv3_args = {
         use_flex_attn=True,
         attn_mask_type="block_causal",
     ),
+    "4B": DeepSeekV3ModelArgs(
+        # 词表大小保持一致，方便复用Tokenizer
+        vocab_size=102400, 
+        
+        # 维度设置：基于16B进行缩减，保持head_dim合理
+        dim=2048,             # 与16B一致，保证向量表征能力
+        inter_dim=8192,       # Dense层的中间维度 (4 * dim)
+        moe_inter_dim=512,   # 专家的中间维度，保持"细粒度"特性
+        
+        # 层数与深度
+        n_layers=27,          # 减少层数，控制模型深度
+        n_dense_layers=1,     # 第一层为Dense，后续为MoE
+        n_heads=32,           # 16 heads * 128 dim = 2048
+        
+        # MoE 参数核心调整
+        moe_args=MoEArgs(
+            num_experts=32,          # 专家数量从64减半至32，控制总参数量
+            num_shared_experts=2,    # 保持2个共享专家
+            top_k=6,                 # 激活专家数，保持较高的激活比例以确保收敛
+            score_func="softmax",    # 小模型推荐使用softmax，671B才用sigmoid
+            route_norm=False,
+            score_before_experts=False,
+            use_grouped_mm=False,  # 小模型启用grouped mm提升效率
+        ),
+        
+        # MLA (Multi-Head Latent Attention) 设置
+        # 保持与16B一致的压缩比，或者适当放宽
+        q_lora_rank=0,           # 小模型建议设为0 (即不压缩Query)，稳定性更好
+        kv_lora_rank=512,        # 保留KV压缩，这是V3节省显存的核心
+        qk_nope_head_dim=128,
+        qk_rope_head_dim=64,
+        v_head_dim=128,
+        
+        # 初始化与正则
+        mscale=0.70,
+        
+        # 训练加速配置
+        use_flex_attn=True,
+        attn_mask_type="block_causal",
+    ),
     "16B": DeepSeekV3ModelArgs(
         vocab_size=102400,
         dim=2048,

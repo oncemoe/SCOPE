@@ -16,6 +16,23 @@ from torch._utils import _get_available_device_type, _get_device_module
 
 from torchtitan.tools.logging import logger
 
+import torch
+import numpy as np
+import random
+import os
+
+def set_seed(seed=42):
+    random.seed(seed)
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)       # Sets seed for current GPU
+        torch.cuda.manual_seed_all(seed)   # Sets seed for all GPUs
+    
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
 
 def has_cuda_capability(major: int, minor: int) -> bool:
     return torch.cuda.is_available() and torch.cuda.get_device_capability() >= (

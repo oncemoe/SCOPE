@@ -1,0 +1,100 @@
+# 全局默认设置，所有任务都会继承这些设置
+defaults:
+  base_output_dir: "outputs/niah_llama3"
+  min_len: 128
+  max_len: 4096
+  steps: 10
+  depths: 5
+  num_trials: 5
+
+# 具体的任务列表
+jobs:
+# .--------------------------.
+# | _  _    ___   ___   __   |
+# || || |  / _ \ / _ \ / /_  |
+# || || |_| | | | (_) | '_ \ |
+# ||__   _| |_| |\__, | (_) ||
+# |   |_|  \___/   /_/ \___/ |
+# '--------------------------'
+  - model_path: "/path/to/your/model"
+    output_subdir: "4k-rope-base"
+    pe_method: "rope"
+    n_heads: 32
+    max_len: 4096
+    max_pos: 4096
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "4k-scope-base"
+    pre_patch: "llama_apply_scope_sdpa"
+    post_patch: "llama_apply_custom_var"
+    pe_method: "scope"
+    n_heads: 32
+    max_pos: 4096
+    max_len: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "8k-rope-base"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_len: 8192
+    
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "8k-rope-yarn"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_len: 8192
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "8k-scope-base"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+  #   max_len: 8192
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "32k-rope-yarn"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_len: 32768
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "32k-scope-base"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+  #   max_len: 32768
+
+# .----------------------------.
+# | _________ _____ __    ___  |
+# ||___ /___ \___  / /_  ( _ ) |
+# |  |_ \ __) | / / '_ \ / _ \ |
+# | ___) / __/ / /| (_) | (_) ||
+# ||____/_____/_/  \___/ \___/ |
+# '----------------------------'
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "32k-rope-cp"
+  #   #pre_patch: "llama_apply_rope_sdpa"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_pos: 4096
+  #   max_len: 32768
+
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_subdir: "32k-scope-cp"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+  #   max_len: 32768
+  

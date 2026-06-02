@@ -119,6 +119,13 @@ class Model:
     If true, model definition will be printed to stdout after all model
     converters have been applied.
     """
+    
+    pe_class_name: str = "RoPE"
+    n_layers: int = -1
+    n_heads: int = -1
+    n_kv_heads: int = -1
+    scale_factor: int = -1
+    softmax_scales: str = "none"
 
 
 @dataclass

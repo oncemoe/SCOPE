@@ -1,0 +1,55 @@
+# 全局默认设置，所有任务都会继承这些设置
+defaults:
+  base_output_dir: "outputs/probe_qwen_nano_rope"
+  # data_path: "/path/to/your/model"
+  data_path: "/path/to/your/model"
+  limit_batches: 100
+  attn_impl: "sdpa"
+  save_hidden: True
+  pe_method: "rope"
+  n_heads: 16
+  max_pos: 1024
+
+# 具体的任务列表
+jobs:
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l4-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l6-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l8-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l10-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l12-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l14-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l16-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l18-save-hidden"
+    
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l20-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l22-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l24-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l26-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l28-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-rope-l30-save-hidden"

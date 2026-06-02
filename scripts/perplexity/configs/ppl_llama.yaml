@@ -1,0 +1,132 @@
+defaults:
+  base_output_dir: "outputs/ppl_llama3"
+  data_cache_dir: "./proof-pile-100k" # 确保这里指向 select_text.py 生成的文件夹
+  num_docs: 20
+  stride: 256
+  chunk_size: 4096 # 显存够大可以调大，比如 8192 或 16384
+  # 定义外推测试点：从 1k 到 32k (可以根据文档长度继续加，比如 64k, 100k)
+  checkpoints: [1k, 2k, 4k, 8k, 16k, 32k, 64k, 128k] 
+  device: "cuda:0"
+  attn_impl: "sdpa" # 强烈建议开启，否则长文本非常慢且易OOM
+
+jobs:
+  # - model_path: "/path/to/your/model"
+  #   output_name: "RoPE (Yarn)"
+  #   # pre_patch: "llama_apply_rope_sdpa"
+  #   # post_patch: "llama_apply_custom_var"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "RoPE (NTK)"
+  #   # pre_patch: "llama_apply_rope_sdpa"
+  #   # post_patch: "llama_apply_custom_var"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B RoPE (Base)"
+  #   # pre_patch: "llama_apply_rope_sdpa"
+  #   # post_patch: "llama_apply_custom_var"
+  #   pe_method: "rope"
+  #   n_heads: 32
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B ScoPE"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "ScoPE (Scale)"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "NoPE"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "nope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "NoPE (ft-32k)"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "nope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "NoPE (ft-128k)"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "nope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B ALiBi"
+  #   pre_patch: "llama_apply_alibi_eager"
+  #   pe_method: "alibi"
+  #   attn_impl: "eager"
+  #   n_heads: 32
+  #   max_pos: 4096
+  #   checkpoints: [1k, 2k, 4k, 8k, 16k]
+
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B RoPE (FT-128k) new"
+  #   # pre_patch: "llama_apply_rope_sdpa"
+  #   # post_patch: "llama_apply_custom_var"
+  #   pe_method: "rope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B ScoPE (FT-128k)"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scope"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B RoPE (Mistral SWA 128k)"
+  #   pre_patch: "llama_apply_mistral_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "mistral"
+  #   n_heads: 32
+  #   max_pos: 4096
+
+
+  - model_path: "/path/to/your/model"
+    output_name: "Llama3 8B ScoPA 4 (FT-128k)"
+    pre_patch: "llama_apply_scope_sdpa"
+    post_patch: "llama_apply_custom_var"
+    pe_method: "scopa"
+    n_heads: 32
+    max_pos: 131072
+
+  # - model_path: "/path/to/your/model"
+  #   output_name: "Llama3 8B ScoPA"
+  #   pre_patch: "llama_apply_scope_sdpa"
+  #   post_patch: "llama_apply_custom_var"
+  #   pe_method: "scopa"
+  #   n_heads: 32
+  #   max_pos: 4096
+

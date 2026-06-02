@@ -20,6 +20,18 @@ from torchtitan.models.attention import (
     get_document_mask_mod,
     ScaledDotProductAttentionWrapper,
 )
+from torchtitan.models.mask import (
+    get_scope_mask_mod,
+    fibonacci_sequence,
+    power_of_two_sequence,
+    power_within_max_sequence,
+    power_of_k_sequence,
+    uniform_within_max_sequence,
+    FlexAttentionWrapper,  # override the default wrapper
+    get_alibi_bias,
+    apply_sinusoidal_bias,
+)
+import math
 from torchtitan.models.moe import MoE
 from torchtitan.protocols.model import AttentionMasksType
 from torchtitan.protocols.train_spec import ModelProtocol
@@ -44,6 +56,114 @@ def precompute_rope_cache(
     # Size: [max_seq_len, (dim * 2)]
     freqs = torch.cat([idx_theta, idx_theta], dim=-1)
     rope_cache = torch.cat([freqs.cos(), freqs.sin()], dim=-1)
+    return rope_cache
+
+
+
+def precompute_rope_cache_yarn(
+    dim: int, 
+    max_seq_len: int, 
+    base: float = 1_000_000.0,
+    rope_scaling: dict = None,  # 新增参数接收 YaRN 配置
+    device: torch.device = None
+) -> torch.Tensor:
+    """
+    计算 RoPE Cache，支持标准模式和 YaRN 模式。
+    
+    Args:
+        dim: head_dim
+        max_seq_len: 当前需要计算的最大长度
+        base: RoPE base theta
+        rope_scaling: 包含 YaRN 参数的字典，例如:
+                      {
+                        "type": "yarn",
+                        "factor": 8.0,
+                        "original_max_position_embeddings": 32768,
+                        "beta_fast": 32,
+                        "beta_slow": 1,
+                        "mscale": 1.0,
+                        "mscale_all_dim": 1.0
+                      }
+    """
+
+    # 1. 基础频率计算 (Extrapolation / High Frequency)
+    # shape: [dim // 2]
+    inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2)[: (dim // 2)].float() / dim))
+
+    device = inv_freq.device
+
+    # 默认缩放因子 (Standard RoPE)
+    mscale = 1.0
+
+    # 2. YaRN 逻辑介入
+    if rope_scaling is not None and rope_scaling.get("type") == "yarn":
+        factor = rope_scaling.get("factor", 1.0)
+        original_max_pos = rope_scaling.get("original_max_position_embeddings", max_seq_len)
+        beta_fast = rope_scaling.get("beta_fast", 32)
+        beta_slow = rope_scaling.get("beta_slow", 1)
+        
+        # 2.1 计算幅度缩放因子 (Magnitude Scaling Factor)
+        # YaRN 论文核心：不仅修改频率，还要修改 embedding 的模长以维持熵不变
+        def get_mscale_func(scale, mscale_base=1):
+            if scale <= 1: return 1.0
+            return 0.1 * mscale_base * math.log(scale) + 1.0
+
+        mscale_val = rope_scaling.get("mscale")         # 如果配置里没有，这里是 None
+        mscale_all_dim = rope_scaling.get("mscale_all_dim") # 如果配置里没有，这里是 None
+        
+        # 严格对齐 Transformers 的逻辑: if mscale and mscale_all_dim
+        # 只有当两个参数都存在且非零时，才使用除法逻辑
+        if mscale_val and mscale_all_dim:
+            mscale = float(get_mscale_func(factor, mscale_val) / get_mscale_func(factor, mscale_all_dim))
+        else:
+            # 否则使用标准的 factor 缩放
+            mscale = float(get_mscale_func(factor, 1.0))
+
+        # 2.2 计算混合频率 (Frequency Mixing)
+        # 插值频率 (Interpolation / Low Frequency)
+        inv_freq_interpolation = 1.0 / (factor * (base ** (torch.arange(0, dim, 2, device=device).float() / dim)))
+        
+        # 辅助函数：根据旋转次数反解维度索引
+        def yarn_find_correction_dim(num_rotations, dim, base, max_pos):
+            return (dim * math.log(max_pos / (num_rotations * 2 * math.pi))) / (2 * math.log(base))
+
+        # 辅助函数：计算 Ramp 范围
+        low_dim = yarn_find_correction_dim(beta_fast, dim, base, original_max_pos)
+        high_dim = yarn_find_correction_dim(beta_slow, dim, base, original_max_pos)
+        
+        # 限制范围
+        low_dim = max(math.floor(low_dim), 0)
+        high_dim = min(math.ceil(high_dim), dim - 1)
+
+        # 生成线性 Ramp Mask
+        def yarn_linear_ramp_mask(min_v, max_v, size):
+            if min_v == max_v: max_v += 0.001
+            linear_func = (torch.arange(size, dtype=torch.float32, device=device) - min_v) / (max_v - min_v)
+            return torch.clamp(linear_func, 0, 1)
+
+        ramp_mask = yarn_linear_ramp_mask(low_dim, high_dim, dim // 2)
+
+        # 混合频率: 
+        inv_freq_mask = (1.0 - ramp_mask) # 此时 1 代表高频(保留), 0 代表低频(插值)
+        
+        # 最终频率
+        inv_freq = inv_freq_interpolation * (1 - inv_freq_mask) + inv_freq * inv_freq_mask
+
+    # 3. 生成 Cache (通用逻辑)
+    # Create position indexes `[0, 1, ..., max_seq_len - 1]`
+    t = torch.arange(max_seq_len, dtype=inv_freq.dtype, device=device)
+
+    # Outer product: [max_seq_len, dim // 2]
+    idx_theta = torch.outer(t, inv_freq).float()
+
+    # 4. 拼接与生成 Cos/Sin
+    # Qwen/Llama implementation: cat([x, x]) to match rotary application style
+    freqs = torch.cat([idx_theta, idx_theta], dim=-1)
+    
+    # 5. 应用 mscale (这是 YaRN 的关键步骤，如果是标准 RoPE，mscale 为 1.0)
+    # [max_seq_len, dim * 2]
+    rope_cache = torch.cat([freqs.cos() * mscale, freqs.sin() * mscale], dim=-1)
+    
     return rope_cache
 
 
@@ -166,12 +286,13 @@ class Attention(nn.Module):
         self.wo = nn.Linear(
             model_args.n_heads * self.head_dim, model_args.dim, bias=False
         )
+        self.pe_class_name = getattr(model_args, "pe_class_name", "RoPE")
 
         if self.use_flex_attn:
             self.inner_attention = FlexAttentionWrapper()
         else:
             self.inner_attention = ScaledDotProductAttentionWrapper()
-
+            
     def init_weights(self, init_std: float):
         for linear in (self.wq, self.wk, self.wv):
             nn.init.trunc_normal_(linear.weight, mean=0.0, std=0.02)
@@ -216,7 +337,8 @@ class Attention(nn.Module):
             xk = self.k_norm(xk)
 
         # Apply rotary embedding
-        xq, xk = apply_rotary_emb(xq, xk, rope_cache)
+        if self.pe_class_name in ["RoPE", "R-ScoPE"]:
+            xq, xk = apply_rotary_emb(xq, xk, rope_cache)
 
         # repeat k/v heads if n_kv_heads < n_heads
         keys = repeat_kv(xk, self.n_rep)  # (bs, seqlen, n_local_heads, head_dim)
@@ -228,7 +350,11 @@ class Attention(nn.Module):
 
         if self.use_flex_attn:
             assert isinstance(attention_masks, BlockMask), attention_masks
-            output = self.inner_attention(xq, xk, xv, block_mask=attention_masks)
+            if self.pe_class_name == "ALiBi":
+                bias = get_alibi_bias(self.n_heads)
+                output = self.inner_attention(xq, xk, xv, block_mask=attention_masks, bias=bias.to(x))
+            else:
+                output = self.inner_attention(xq, xk, xv, block_mask=attention_masks)
         else:
             assert attention_masks is None
             output = self.inner_attention(xq, xk, xv)
@@ -392,6 +518,8 @@ class Qwen3Model(nn.Module, ModelProtocol):
         self.register_buffer(
             "rope_cache", self._precompute_rope_cache(), persistent=False
         )
+        self.register_buffer("scope", torch.empty(0), persistent=False)
+        self.pe_class_name = getattr(model_args, "pe_class_name", "RoPE")
 
         self.layers = torch.nn.ModuleDict()
         for layer_id in range(model_args.n_layers):
@@ -418,6 +546,46 @@ class Qwen3Model(nn.Module, ModelProtocol):
         buffer_device = buffer_device or self.rope_cache.device
         with torch.device(buffer_device):
             self.rope_cache = self._precompute_rope_cache()
+            n_heads = self.model_args.n_heads
+            max_seq_len = self.model_args.max_seq_len
+            fib_seq = fibonacci_sequence(n_heads)
+            sco_seq = power_within_max_sequence(n_heads, max_seq_len)
+            bin_seq = power_of_two_sequence(n_heads)
+            
+            if self.pe_class_name == "ScoPE" or self.pe_class_name == "R-ScoPE":
+                self.scope = torch.tensor(sco_seq, dtype=torch.float32)
+            if self.pe_class_name == "MAPE":
+                self.scope = torch.tensor(bin_seq, dtype=torch.float32)
+            if self.pe_class_name == "FAPE":
+                self.scope = torch.tensor(fib_seq, dtype=torch.float32)
+            
+            if self.pe_class_name in ["ScoPE-1.2", "ScoPE-1.3", "ScoPE-1.4", "ScoPE-1.5", "ScoPE-a", "ScoPE-b", "ScoPE-c", "ScoPE-d", "ScoPE-e", "ScoPE-f", "ScoPE-g"]:
+                coef = {
+                    "ScoPE-1.2": 1.2,
+                    "ScoPE-1.3": 1.3,
+                    "ScoPE-1.4": 1.4,
+                    "ScoPE-1.5": 1.5,
+                    "ScoPE-a": 1.8,
+                    "ScoPE-b": 1.9,
+                    "ScoPE-c": 2.0,
+                    "ScoPE-d": 2.1,
+                    "ScoPE-e": 2.2,
+                    "ScoPE-f": 2.5,
+                    "ScoPE-g": 3.0,
+                }
+                self.scope = torch.tensor(power_of_k_sequence(coef[self.pe_class_name], n_heads), dtype=torch.float32)
+
+            if self.pe_class_name in ["ScoPE-u"]:
+                self.scope = torch.tensor(uniform_within_max_sequence(n_heads, max_seq_len), dtype=torch.float32)
+                
+            if self.pe_class_name in ["ScoPE-x"]:
+                self.scope = torch.tensor([1, 113, 227, 341, 455, 568, 682, 796, 910, 1024], dtype=torch.float32)
+            
+            if self.pe_class_name in ["ScoPE-x" + str(i) for i in range(1,200)]:
+                val = int(self.pe_class_name[7:])
+                self.scope = torch.tensor([val] + [1024]*9, dtype=torch.float32)
+
+            self.scope = torch.where(self.scope < 1, 1, self.scope).long()
         if self.tok_embeddings is not None:
             nn.init.normal_(self.tok_embeddings.weight)
         for layer in self.layers.values():
@@ -439,12 +607,28 @@ class Qwen3Model(nn.Module, ModelProtocol):
             )
 
     def _precompute_rope_cache(self) -> torch.Tensor:
-        return precompute_rope_cache(
-            self.model_args.head_dim,
-            self.model_args.max_seq_len,
-            self.model_args.rope_theta,
-        )
-
+        if self.model_args.rope_scaling_type is None:
+            return precompute_rope_cache(
+                self.model_args.head_dim,
+                self.model_args.max_seq_len,
+                self.model_args.rope_theta,
+            )
+        else:
+            scaling_args = {
+                "type": "yarn",
+                "factor": self.model_args.rope_scaling_factor,
+                "original_max_position_embeddings": self.model_args.original_max_seq_len,
+                "beta_fast": self.model_args.beta_fast,
+                "beta_slow": self.model_args.beta_slow,
+                "mscale": self.model_args.mscale,
+                "mscale_all_dim": self.model_args.mscale_all_dim,
+            }
+            return precompute_rope_cache_yarn(
+                self.model_args.head_dim,
+                self.model_args.max_seq_len,
+                self.model_args.rope_theta,
+                scaling_args,
+            )
     def get_attention_masks(
         self,
         input_batch: torch.Tensor,
@@ -462,8 +646,13 @@ class Qwen3Model(nn.Module, ModelProtocol):
                 raise ValueError(
                     f"Unknown attention mask type: {self.model_args.attn_mask_type}"
                 )
+        if self.model_args.pe_class_name not in ["RoPE", "NoPE", "ALiBi", "SinuA", "SinuB"]:
+            mask_mods.append(get_scope_mask_mod(self.scope))
+            H = self.model_args.n_heads
+        else:
+            H = None
         return create_attention_mask(
-            and_masks(*mask_mods), B, None, input_batch.shape[1], input_batch.shape[1]
+            and_masks(*mask_mods), B, H, input_batch.shape[1], input_batch.shape[1]
         )
 
     def forward(
@@ -486,6 +675,9 @@ class Qwen3Model(nn.Module, ModelProtocol):
         """
         # passthrough for nonexistent layers, allows easy configuration of pipeline parallel stages
         h = self.tok_embeddings(tokens) if self.tok_embeddings else tokens
+
+        if self.pe_class_name == "SinuA" and self.tok_embeddings:
+            h = apply_sinusoidal_bias(h)
 
         for layer in self.layers.values():
             h = layer(h, self.rope_cache, attention_masks)

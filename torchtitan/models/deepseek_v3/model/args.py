@@ -17,6 +17,7 @@ from torchtitan.models.utils import get_moe_model_nparams_and_flops
 from torchtitan.protocols.model import BaseModelArgs
 from torchtitan.tools.logging import logger
 from torchtitan.tools.utils import has_cuda_capability
+from typing import Optional
 
 
 # Reference: https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py
@@ -87,6 +88,13 @@ class DeepSeekV3ModelArgs(BaseModelArgs):
     beta_slow: int = 1
     mscale: float = 1.0
 
+
+    eos_id: int = 0
+    pe_class_name: str = "RoPE"
+    rope_scaling_type: Optional[str] = None  # 例如 "yarn"
+    rope_scaling_factor: float = 1.0         # 扩展倍数，例如 8.0
+    mscale_all_dim: float = 0.0 # 0.0 means not used, usually 0.1 * mscale
+
     def update_from_config(self, job_config: JobConfig, **kwargs) -> None:
         seq_len = job_config.training.seq_len
         if seq_len > self.max_seq_len:
@@ -109,6 +117,14 @@ class DeepSeekV3ModelArgs(BaseModelArgs):
         self.moe_args._debug_force_load_balance = (
             job_config.training.debug_moe_force_load_balance
         )
+
+        self.pe_class_name = job_config.model.pe_class_name
+        if "tokenizer" in kwargs:
+            self.vocab_size = kwargs["tokenizer"].vocab_size
+        if job_config.model.n_layers > -1:
+            self.n_layers = job_config.model.n_layers
+        if job_config.model.scale_factor > -1:
+            self.rope_scaling_factor = job_config.model.scale_factor
 
     def get_nparams_and_flops(
         self, model: nn.Module, seq_len: int

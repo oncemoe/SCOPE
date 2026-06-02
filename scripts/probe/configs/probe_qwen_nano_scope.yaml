@@ -1,0 +1,57 @@
+# 全局默认设置，所有任务都会继承这些设置
+defaults:
+  base_output_dir: "outputs/probe_qwen_nano_scope"
+  # data_path: "/path/to/your/model"
+  data_path: "/path/to/your/model"
+  limit_batches: 100
+  attn_impl: "sdpa"
+  save_hidden: True
+  pre_patch: "qwen_apply_scope_sdpa"
+  post_patch: "qwen_apply_custom_var"
+  pe_method: "scope"
+  n_heads: 16
+  max_pos: 1024
+
+# 具体的任务列表
+jobs:
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l4-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l6-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l8-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l10-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l12-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l14-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l16-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l18-save-hidden"
+    
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l20-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l22-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l24-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l26-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l28-save-hidden"
+
+  - model_path: "/path/to/your/model"
+    output_subdir: "qwen-nano-1k-4b-scope-l30-save-hidden"

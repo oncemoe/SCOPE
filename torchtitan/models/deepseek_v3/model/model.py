@@ -19,6 +19,12 @@ from torchtitan.models.attention import (
     get_document_mask_mod,
     ScaledDotProductAttentionWrapper,
 )
+from torchtitan.models.mask import (
+    get_scope_mask_mod,
+    fibonacci_sequence,
+    power_of_two_sequence,
+    power_within_max_sequence,
+)
 from torchtitan.models.moe import FeedForward, MoE
 from torchtitan.protocols.model import AttentionMasksType
 from torchtitan.protocols.train_spec import ModelProtocol
@@ -185,6 +191,7 @@ class Attention(nn.Module):
             self.softmax_scale = self.softmax_scale * mscale * mscale
 
         self.use_flex_attn = model_args.use_flex_attn
+        self.pe_class_name = getattr(model_args, "pe_class_name", "RoPE")
         if self.use_flex_attn:
             self.inner_attention = FlexAttentionWrapper()
         else:
@@ -218,19 +225,23 @@ class Attention(nn.Module):
         # local heads from sizes of q and kv as TP may have sharded them after
         # the above linear ops.
         q = q.view(bsz, seqlen, -1, self.qk_head_dim)
-        q_nope, q_pe = torch.split(
-            q, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1
-        )
-        q_pe = apply_rotary_emb(q_pe, freqs_cis)
-        q = torch.cat([q_nope, q_pe], dim=-1)  # (bsz, seqlen, n_heads, qk_head_dim)
+        if self.pe_class_name in ["RoPE",]:
+            q_nope, q_pe = torch.split(
+                q, [self.qk_nope_head_dim, self.qk_rope_head_dim], dim=-1
+            )
+            q_pe = apply_rotary_emb(q_pe, freqs_cis)
+            q = torch.cat([q_nope, q_pe], dim=-1)  # (bsz, seqlen, n_heads, qk_head_dim)
 
         # Key-value projection
         kv = self.wkv_a(x)  # (bsz, seqlen, kv_lora_rank + qk_rope_head_dim)
         kv, k_pe = torch.split(kv, [self.kv_lora_rank, self.qk_rope_head_dim], dim=-1)
 
-        k_pe = apply_rotary_emb(
-            k_pe.unsqueeze(2), freqs_cis
-        )  # (bsz, seqlen, 1, qk_rope_head_dim)
+        if self.pe_class_name in ["RoPE",]:
+            k_pe = apply_rotary_emb(
+                k_pe.unsqueeze(2), freqs_cis
+            )  # (bsz, seqlen, 1, qk_rope_head_dim)
+        else:
+            k_pe = k_pe.unsqueeze(2)
 
         kv = self.wkv_b(
             self.kv_norm(kv)
@@ -350,6 +361,8 @@ class DeepSeekV3Model(nn.Module, ModelProtocol):
         self.register_buffer(
             "freqs_cis", precompute_freqs_cis(model_args), persistent=False
         )
+        self.register_buffer("scope", torch.empty(0), persistent=False)
+        self.pe_class_name = getattr(model_args, "pe_class_name", "RoPE")
 
         self.layers = torch.nn.ModuleDict()
         for layer_id in range(model_args.n_layers):
@@ -368,6 +381,12 @@ class DeepSeekV3Model(nn.Module, ModelProtocol):
         buffer_device = buffer_device or self.freqs_cis.device
         with torch.device(buffer_device):
             self.freqs_cis = precompute_freqs_cis(self.model_args)
+            n_heads = self.model_args.n_heads
+            max_seq_len = self.model_args.max_seq_len
+            sco_seq = power_within_max_sequence(n_heads, max_seq_len)
+            if self.pe_class_name == "ScoPE":
+                self.scope = torch.tensor(sco_seq, dtype=torch.float32)
+            self.scope = torch.where(self.scope < 1, 1, self.scope).long()
         if self.tok_embeddings is not None:
             nn.init.normal_(self.tok_embeddings.weight)
         for layer in self.layers.values():
@@ -403,8 +422,13 @@ class DeepSeekV3Model(nn.Module, ModelProtocol):
                 raise ValueError(
                     f"Unknown attention mask type: {self.model_args.attn_mask_type}"
                 )
+        if self.model_args.pe_class_name not in ["RoPE", "NoPE"]:
+            mask_mods.append(get_scope_mask_mod(self.scope))
+            H = self.model_args.n_heads
+        else:
+            H = None
         return create_attention_mask(
-            and_masks(*mask_mods), B, None, input_batch.shape[1], input_batch.shape[1]
+            and_masks(*mask_mods), B, H, input_batch.shape[1], input_batch.shape[1]
         )
 
     def forward(
